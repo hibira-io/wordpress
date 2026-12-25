@@ -106,6 +106,10 @@ repo (`trunk/`, `tags/<version>/`, and `.wordpress-org/` → `assets/`). It need
 the `SVN_PASSWORD` repository secret. To update only the banner or icons, run
 `wporg-deploy` by hand from the Actions tab.
 
+After testing a new WordPress release, raise `Tested up to` in `readme.txt`
+and run `wporg-deploy` by hand with **tested_up_to_only**: it changes that header
+on the published version, with no new version and no code.
+
 ## License
 
 GPL-2.0-or-later, like WordPress. pusher-js (`assets/vendor`) is MIT.
