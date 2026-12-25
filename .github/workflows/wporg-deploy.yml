@@ -6,7 +6,11 @@
 # - assets/       <- .wordpress-org/ (banners, icons, screenshots)
 #
 # Runs when a GitHub Release is published (tag v<Version>), or by hand from
-# the Actions tab. The SVN password lives in the SVN_PASSWORD repository
+# the Actions tab. After testing a new WordPress release, raise "Tested up to"
+# in readme.txt and run it by hand with tested_up_to_only: WordPress.org reads
+# that header from the published tag, which a normal run leaves alone.
+#
+# The SVN password lives in the SVN_PASSWORD repository
 # secret (WordPress.org profile → Account & Security → SVN password).
 name: wporg-deploy
 on:
@@ -16,6 +20,10 @@ on:
     inputs:
       dry_run:
         description: Build and show the SVN changes without committing
+        type: boolean
+        default: false
+      tested_up_to_only:
+        description: Only set "Tested up to" on the published version (no new version, no code)
         type: boolean
         default: false
 
@@ -49,7 +57,24 @@ jobs:
       - name: Install Subversion
         run: command -v svn || { sudo apt-get update -qq && sudo apt-get install -y -qq subversion; }
 
+      - name: Stage "Tested up to" only
+        if: ${{ inputs.tested_up_to_only }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tested="$(sed -n 's/^Tested up to: *//p' readme.txt)"
+          [[ "$tested" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "readme.txt has no usable Tested up to: '$tested'"; exit 1; }
+          svn checkout -q --depth empty "$SVN_URL" svn
+          cd svn
+          svn update -q --parents trunk/readme.txt "tags/$VERSION/readme.txt"
+          for f in trunk/readme.txt "tags/$VERSION/readme.txt"; do
+            [ -f "$f" ] || { echo "$f is not on WordPress.org; publish $VERSION first"; exit 1; }
+            sed -i "s/^Tested up to:.*/Tested up to: $tested/" "$f"
+          done
+          svn diff
+
       - name: Stage trunk, tag and assets
+        if: ${{ !inputs.tested_up_to_only }}
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -78,9 +103,9 @@ jobs:
         working-directory: svn
         env:
           SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
-          VERSION: ${{ steps.version.outputs.version }}
+          MESSAGE: ${{ inputs.tested_up_to_only && 'Update Tested up to for' || 'Release' }} ${{ steps.version.outputs.version }}
         run: |
           [ -n "$SVN_PASSWORD" ] || { echo "SVN_PASSWORD secret is not set"; exit 1; }
-          svn commit -m "Release $VERSION" \
+          svn commit -m "$MESSAGE" \
             --username "$SVN_USERNAME" --password "$SVN_PASSWORD" \
             --non-interactive --no-auth-cache
